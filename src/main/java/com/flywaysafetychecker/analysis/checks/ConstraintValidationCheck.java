@@ -5,7 +5,7 @@ import com.flywaysafetychecker.analysis.SafetyCheck;
 import com.flywaysafetychecker.analysis.SafetyIssue;
 import com.flywaysafetychecker.analysis.Severity;
 import com.flywaysafetychecker.api.dto.AnalysisRequest;
-import com.flywaysafetychecker.api.dto.TableStatDto;
+import com.flywaysafetychecker.service.StatisticsInjectionService;
 import org.springframework.stereotype.Component;
 
 import java.sql.Connection;
@@ -28,11 +28,17 @@ public class ConstraintValidationCheck implements SafetyCheck {
     private static final Pattern HAS_DEFAULT = Pattern.compile(
             "\\bDEFAULT\\b", Pattern.CASE_INSENSITIVE);
 
+    private final StatisticsInjectionService statisticsInjectionService;
+
+    public ConstraintValidationCheck(StatisticsInjectionService statisticsInjectionService) {
+        this.statisticsInjectionService = statisticsInjectionService;
+    }
+
     @Override
     public List<SafetyIssue> check(String sql, AnalysisRequest request, Connection connection) {
         List<SafetyIssue> issues = new ArrayList<>();
 
-        long maxRows = getMaxRows(request);
+        long maxRows = getMaxRows();
 
         // Check for ADD CONSTRAINT CHECK without NOT VALID
         if (ADD_CHECK_CONSTRAINT.matcher(sql).find() && !NOT_VALID.matcher(sql).find()) {
@@ -66,12 +72,13 @@ public class ConstraintValidationCheck implements SafetyCheck {
         return issues;
     }
 
-    private long getMaxRows(AnalysisRequest request) {
-        if (request.getTableStats() == null || request.getTableStats().isEmpty()) {
+    private long getMaxRows() {
+        var stats = statisticsInjectionService.getStoredStats();
+        if (stats == null || stats.isEmpty()) {
             return 0;
         }
-        return request.getTableStats().stream()
-                .mapToLong(TableStatDto::getNLiveTup)
+        return stats.stream()
+                .mapToLong(s -> s.getNLiveTup())
                 .max()
                 .orElse(0);
     }

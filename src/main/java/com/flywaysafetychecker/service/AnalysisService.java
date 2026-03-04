@@ -47,7 +47,7 @@ public class AnalysisService {
         List<SafetyIssue> issues = new ArrayList<>();
         boolean appliedSuccessfully = false;
 
-        statisticsInjectionService.injectStatistics(request.getTableStats());
+        statisticsInjectionService.injectStatistics();
 
         try (Connection conn = containerService.getConnection()) {
             conn.setAutoCommit(false);

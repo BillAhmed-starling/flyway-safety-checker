@@ -5,7 +5,7 @@ import com.flywaysafetychecker.analysis.SafetyCheck;
 import com.flywaysafetychecker.analysis.SafetyIssue;
 import com.flywaysafetychecker.analysis.Severity;
 import com.flywaysafetychecker.api.dto.AnalysisRequest;
-import com.flywaysafetychecker.api.dto.TableStatDto;
+import com.flywaysafetychecker.service.StatisticsInjectionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -37,6 +37,12 @@ public class TableRewriteCheck implements SafetyCheck {
 
     private final ThreadLocal<Map<String, Long>> preStateHolder = ThreadLocal.withInitial(HashMap::new);
 
+    private final StatisticsInjectionService statisticsInjectionService;
+
+    public TableRewriteCheck(StatisticsInjectionService statisticsInjectionService) {
+        this.statisticsInjectionService = statisticsInjectionService;
+    }
+
     public void capturePreState(String sql, Connection connection) {
         Map<String, Long> preState = new HashMap<>();
         String tableName = extractTableName(sql);
@@ -64,7 +70,7 @@ public class TableRewriteCheck implements SafetyCheck {
                 Long postDdlFilenode = queryRelfilenode(connection, tableName);
 
                 if (postDdlFilenode != null && !postDdlFilenode.equals(preDdlFilenode)) {
-                    long maxRows = getMaxRows(request);
+                    long maxRows = getMaxRows();
                     Severity severity = maxRows >= 1_000_000 ? Severity.HIGH : Severity.MEDIUM;
                     issues.add(SafetyIssue.builder()
                             .type(IssueType.TABLE_REWRITE)
@@ -81,7 +87,7 @@ public class TableRewriteCheck implements SafetyCheck {
             }
 
             if (preState.isEmpty()) {
-                issues.addAll(staticHeuristicCheck(sql, request));
+                issues.addAll(staticHeuristicCheck(sql));
             }
 
         } finally {
@@ -91,9 +97,9 @@ public class TableRewriteCheck implements SafetyCheck {
         return issues;
     }
 
-    private List<SafetyIssue> staticHeuristicCheck(String sql, AnalysisRequest request) {
+    private List<SafetyIssue> staticHeuristicCheck(String sql) {
         List<SafetyIssue> issues = new ArrayList<>();
-        long maxRows = getMaxRows(request);
+        long maxRows = getMaxRows();
         Severity severity = maxRows >= 1_000_000 ? Severity.HIGH : Severity.MEDIUM;
 
         if (ALTER_COLUMN_TYPE.matcher(sql).find()) {
@@ -146,12 +152,13 @@ public class TableRewriteCheck implements SafetyCheck {
         return null;
     }
 
-    private long getMaxRows(AnalysisRequest request) {
-        if (request.getTableStats() == null || request.getTableStats().isEmpty()) {
+    private long getMaxRows() {
+        var stats = statisticsInjectionService.getStoredStats();
+        if (stats == null || stats.isEmpty()) {
             return 0;
         }
-        return request.getTableStats().stream()
-                .mapToLong(TableStatDto::getNLiveTup)
+        return stats.stream()
+                .mapToLong(s -> s.getNLiveTup())
                 .max()
                 .orElse(0);
     }

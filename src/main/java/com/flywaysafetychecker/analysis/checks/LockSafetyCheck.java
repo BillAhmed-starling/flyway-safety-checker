@@ -5,7 +5,7 @@ import com.flywaysafetychecker.analysis.SafetyCheck;
 import com.flywaysafetychecker.analysis.SafetyIssue;
 import com.flywaysafetychecker.analysis.Severity;
 import com.flywaysafetychecker.api.dto.AnalysisRequest;
-import com.flywaysafetychecker.api.dto.TableStatDto;
+import com.flywaysafetychecker.service.StatisticsInjectionService;
 import org.springframework.stereotype.Component;
 
 import java.sql.Connection;
@@ -28,12 +28,18 @@ public class LockSafetyCheck implements SafetyCheck {
     private static final Pattern TRUNCATE = Pattern.compile(
             "\\bTRUNCATE\\b", Pattern.CASE_INSENSITIVE);
 
+    private final StatisticsInjectionService statisticsInjectionService;
+
+    public LockSafetyCheck(StatisticsInjectionService statisticsInjectionService) {
+        this.statisticsInjectionService = statisticsInjectionService;
+    }
+
     @Override
     public List<SafetyIssue> check(String sql, AnalysisRequest request, Connection connection) {
         List<SafetyIssue> issues = new ArrayList<>();
         String upperSql = sql.toUpperCase(Locale.ROOT);
 
-        long maxRows = getMaxRows(request);
+        long maxRows = getMaxRows();
 
         if (ALTER_TABLE.matcher(sql).find()) {
             Severity severity = rowCountSeverity(maxRows);
@@ -84,12 +90,13 @@ public class LockSafetyCheck implements SafetyCheck {
         return issues;
     }
 
-    private long getMaxRows(AnalysisRequest request) {
-        if (request.getTableStats() == null || request.getTableStats().isEmpty()) {
+    private long getMaxRows() {
+        var stats = statisticsInjectionService.getStoredStats();
+        if (stats == null || stats.isEmpty()) {
             return 0;
         }
-        return request.getTableStats().stream()
-                .mapToLong(TableStatDto::getNLiveTup)
+        return stats.stream()
+                .mapToLong(s -> s.getNLiveTup())
                 .max()
                 .orElse(0);
     }

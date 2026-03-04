@@ -5,40 +5,47 @@ import com.flywaysafetychecker.analysis.SafetyIssue;
 import com.flywaysafetychecker.analysis.Severity;
 import com.flywaysafetychecker.api.dto.AnalysisRequest;
 import com.flywaysafetychecker.api.dto.TableStatDto;
+import com.flywaysafetychecker.service.StatisticsInjectionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class LockSafetyCheckTest {
 
     private LockSafetyCheck check;
+    private StatisticsInjectionService statisticsInjectionService;
 
     @BeforeEach
     void setUp() {
-        check = new LockSafetyCheck();
+        statisticsInjectionService = mock(StatisticsInjectionService.class);
+        check = new LockSafetyCheck(statisticsInjectionService);
     }
 
-    private AnalysisRequest requestWith(long nLiveTup) {
+    private void givenStoredStats(long nLiveTup) {
         TableStatDto stat = new TableStatDto();
         stat.setTableName("users");
         stat.setSchemaName("public");
         stat.setNLiveTup(nLiveTup);
         stat.setNDeadTup(0);
+        when(statisticsInjectionService.getStoredStats()).thenReturn(List.of(stat));
+    }
 
+    private AnalysisRequest sqlOnlyRequest() {
         AnalysisRequest request = new AnalysisRequest();
         request.setSql("placeholder");
-        request.setTableStats(List.of(stat));
         return request;
     }
 
     @Test
     void alterTable_smallTable_producesLowSeverityLock() {
-        AnalysisRequest request = requestWith(5_000);
+        givenStoredStats(5_000);
         List<SafetyIssue> issues = check.check(
-                "ALTER TABLE users ADD COLUMN email VARCHAR(255)", request, null);
+                "ALTER TABLE users ADD COLUMN email VARCHAR(255)", sqlOnlyRequest(), null);
 
         assertThat(issues).hasSize(1);
         SafetyIssue issue = issues.get(0);
@@ -49,9 +56,9 @@ class LockSafetyCheckTest {
 
     @Test
     void alterTable_mediumTable_producesMediumSeverityLock() {
-        AnalysisRequest request = requestWith(500_000);
+        givenStoredStats(500_000);
         List<SafetyIssue> issues = check.check(
-                "ALTER TABLE users ADD COLUMN email VARCHAR(255)", request, null);
+                "ALTER TABLE users ADD COLUMN email VARCHAR(255)", sqlOnlyRequest(), null);
 
         assertThat(issues).hasSize(1);
         assertThat(issues.get(0).severity()).isEqualTo(Severity.MEDIUM);
@@ -59,9 +66,9 @@ class LockSafetyCheckTest {
 
     @Test
     void alterTable_largeTable_producesHighSeverityLock() {
-        AnalysisRequest request = requestWith(2_000_000);
+        givenStoredStats(2_000_000);
         List<SafetyIssue> issues = check.check(
-                "ALTER TABLE users ADD COLUMN email VARCHAR(255)", request, null);
+                "ALTER TABLE users ADD COLUMN email VARCHAR(255)", sqlOnlyRequest(), null);
 
         assertThat(issues).hasSize(1);
         assertThat(issues.get(0).severity()).isEqualTo(Severity.HIGH);
@@ -69,9 +76,9 @@ class LockSafetyCheckTest {
 
     @Test
     void createIndex_producesShareLock() {
-        AnalysisRequest request = requestWith(100_000);
+        givenStoredStats(100_000);
         List<SafetyIssue> issues = check.check(
-                "CREATE INDEX idx_users_email ON users(email)", request, null);
+                "CREATE INDEX idx_users_email ON users(email)", sqlOnlyRequest(), null);
 
         assertThat(issues).hasSize(1);
         SafetyIssue issue = issues.get(0);
@@ -81,9 +88,9 @@ class LockSafetyCheckTest {
 
     @Test
     void createIndexConcurrently_producesShareUpdateExclusiveLock_lowSeverity() {
-        AnalysisRequest request = requestWith(2_000_000);
+        givenStoredStats(2_000_000);
         List<SafetyIssue> issues = check.check(
-                "CREATE INDEX CONCURRENTLY idx_users_email ON users(email)", request, null);
+                "CREATE INDEX CONCURRENTLY idx_users_email ON users(email)", sqlOnlyRequest(), null);
 
         assertThat(issues).hasSize(1);
         SafetyIssue issue = issues.get(0);
@@ -94,8 +101,8 @@ class LockSafetyCheckTest {
 
     @Test
     void dropTable_producesCriticalLock() {
-        AnalysisRequest request = requestWith(0);
-        List<SafetyIssue> issues = check.check("DROP TABLE orders", request, null);
+        givenStoredStats(0);
+        List<SafetyIssue> issues = check.check("DROP TABLE orders", sqlOnlyRequest(), null);
 
         assertThat(issues).hasSize(1);
         assertThat(issues.get(0).severity()).isEqualTo(Severity.CRITICAL);
@@ -103,8 +110,8 @@ class LockSafetyCheckTest {
 
     @Test
     void truncate_producesCriticalLock() {
-        AnalysisRequest request = requestWith(0);
-        List<SafetyIssue> issues = check.check("TRUNCATE TABLE orders", request, null);
+        givenStoredStats(0);
+        List<SafetyIssue> issues = check.check("TRUNCATE TABLE orders", sqlOnlyRequest(), null);
 
         assertThat(issues).hasSize(1);
         assertThat(issues.get(0).severity()).isEqualTo(Severity.CRITICAL);
@@ -112,8 +119,8 @@ class LockSafetyCheckTest {
 
     @Test
     void select_producesNoIssues() {
-        AnalysisRequest request = requestWith(5_000);
-        List<SafetyIssue> issues = check.check("SELECT * FROM users", request, null);
+        givenStoredStats(5_000);
+        List<SafetyIssue> issues = check.check("SELECT * FROM users", sqlOnlyRequest(), null);
 
         assertThat(issues).isEmpty();
     }

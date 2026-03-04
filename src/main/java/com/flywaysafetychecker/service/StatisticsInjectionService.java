@@ -18,12 +18,22 @@ public class StatisticsInjectionService {
 
     private final DatabaseContainerService containerService;
 
+    private List<TableStatDto> storedStats = List.of();
+
     public StatisticsInjectionService(DatabaseContainerService containerService) {
         this.containerService = containerService;
     }
 
-    public void injectStatistics(List<TableStatDto> tableStats) {
-        if (tableStats == null || tableStats.isEmpty()) {
+    public void storeStats(List<TableStatDto> stats) {
+        this.storedStats = stats != null ? stats : List.of();
+    }
+
+    public List<TableStatDto> getStoredStats() {
+        return storedStats;
+    }
+
+    public void injectStatistics() {
+        if (storedStats == null || storedStats.isEmpty()) {
             return;
         }
 
@@ -31,7 +41,7 @@ public class StatisticsInjectionService {
             try (Statement stmt = conn.createStatement()) {
                 stmt.execute("SET allow_system_table_mods = on");
             }
-            for (TableStatDto stat : tableStats) {
+            for (TableStatDto stat : storedStats) {
                 injectTableStats(conn, stat);
             }
         } catch (SQLException e) {

@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -32,12 +33,9 @@ class AnalysisControllerIntegrationTest {
 
     @Test
     void alterTable_largeTable_notSafe() throws Exception {
-        AnalysisRequest request = buildRequest(
-                "ALTER TABLE users ADD COLUMN email VARCHAR(255) NOT NULL;",
-                "users", 2_000_000
-        );
-
-        AnalysisResponse response = postAnalysis(request);
+        uploadStats("users", 2_000_000);
+        AnalysisResponse response = postAnalysis(buildRequest(
+                "ALTER TABLE users ADD COLUMN email VARCHAR(255) NOT NULL;"));
 
         assertThat(response.safe()).isFalse();
         assertThat(response.issues()).anyMatch(i ->
@@ -46,12 +44,9 @@ class AnalysisControllerIntegrationTest {
 
     @Test
     void alterTable_smallTable_safe() throws Exception {
-        AnalysisRequest request = buildRequest(
-                "ALTER TABLE users ADD COLUMN phone VARCHAR(20);",
-                "users", 5_000
-        );
-
-        AnalysisResponse response = postAnalysis(request);
+        uploadStats("users", 5_000);
+        AnalysisResponse response = postAnalysis(buildRequest(
+                "ALTER TABLE users ADD COLUMN phone VARCHAR(20);"));
 
         assertThat(response.safe()).isTrue();
         assertThat(response.issues()).allMatch(i ->
@@ -60,9 +55,8 @@ class AnalysisControllerIntegrationTest {
 
     @Test
     void dropTable_critical_notSafe() throws Exception {
-        AnalysisRequest request = buildRequest("DROP TABLE orders;", "orders", 0);
-
-        AnalysisResponse response = postAnalysis(request);
+        uploadStats("orders", 0);
+        AnalysisResponse response = postAnalysis(buildRequest("DROP TABLE orders;"));
 
         assertThat(response.safe()).isFalse();
         assertThat(response.issues()).anyMatch(i -> i.type() == IssueType.DESTRUCTIVE);
@@ -71,12 +65,9 @@ class AnalysisControllerIntegrationTest {
 
     @Test
     void createIndexConcurrently_appliedSuccessfullyFalse_butStillAnalysed() throws Exception {
-        AnalysisRequest request = buildRequest(
-                "CREATE INDEX CONCURRENTLY idx_users_phone ON users(username);",
-                "users", 100_000
-        );
-
-        AnalysisResponse response = postAnalysis(request);
+        uploadStats("users", 100_000);
+        AnalysisResponse response = postAnalysis(buildRequest(
+                "CREATE INDEX CONCURRENTLY idx_users_phone ON users(username);"));
 
         assertThat(response.appliedSuccessfully()).isFalse();
         assertThat(response.issues()).anyMatch(i -> i.type() == IssueType.LOCK);
@@ -92,16 +83,23 @@ class AnalysisControllerIntegrationTest {
 
     // --- helpers ---
 
-    private AnalysisRequest buildRequest(String sql, String tableName, long nLiveTup) {
+    private void uploadStats(String tableName, long nLiveTup) throws Exception {
         TableStatDto stat = new TableStatDto();
         stat.setSchemaName("public");
         stat.setTableName(tableName);
         stat.setNLiveTup(nLiveTup);
         stat.setNDeadTup(0);
 
+        String body = objectMapper.writeValueAsString(Map.of("tableStats", List.of(stat)));
+        mockMvc.perform(post("/api/stats")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isNoContent());
+    }
+
+    private AnalysisRequest buildRequest(String sql) {
         AnalysisRequest request = new AnalysisRequest();
         request.setSql(sql);
-        request.setTableStats(List.of(stat));
         return request;
     }
 
