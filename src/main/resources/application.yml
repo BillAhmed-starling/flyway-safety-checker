@@ -1,0 +1,16 @@
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
+
+server:
+  port: 8080
+
+logging:
+  level:
+    com.flywaysafetychecker: INFO
+    org.flywaydb: WARN
+    com.zaxxer.hikari: WARN
+    org.testcontainers: WARN
+    tc: WARN
